@@ -18,11 +18,18 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Android SDK
+      - name: Set up Android SDK (tools only, no interactive license prompt)
         uses: android-actions/setup-android@v3
+        with:
+          accept-android-sdk-licenses: false
 
-      - name: Install SDK packages (platform-34 + build-tools)
-        run: sdkmanager "platforms;android-34" "build-tools;34.0.0"
+      - name: Accept licenses and install SDK packages
+        run: |
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SM=$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | head -1)
+          echo "sdkmanager: $SM"
+          yes | "$SM" --licenses >/dev/null
+          "$SM" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Set up Gradle (repo has no wrapper)
         run: |
@@ -31,6 +38,8 @@ jobs:
           echo "GRADLE_BIN=$PWD/gradle-8.9/bin/gradle" >> "$GITHUB_ENV"
 
       - name: Build debug APK
+        env:
+          ANDROID_HOME: ${{ env.ANDROID_HOME }}
         run: $GRADLE_BIN assembleDebug --no-daemon
 
       - name: Upload APK
