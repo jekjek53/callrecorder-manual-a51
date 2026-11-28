@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:orientation="vertical"
+    android:padding="12dp"
+    android:background="#EE111111"
+    android:layout_width="wrap_content"
+    android:layout_height="wrap_content">
+
+    <TextView
+        android:id="@+id/tvOverlayState"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="Включи громкую — иначе собеседника будет тихо"
+        android:textColor="#FFFFFF"
+        android:textSize="13sp"
+        android:maxWidth="280dp" />
+
+    <TextView
+        android:id="@+id/tvOverlayNumber"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="#FFEB3B"
+        android:textSize="14sp"
+        android:textStyle="bold"
+        android:text="call" />
+
+    <TextView
+        android:id="@+id/tvOverlaySim"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:textColor="#FFFFFF"
+        android:textSize="12sp"
+        android:text="SIM?" />
+
+    <LinearLayout
+        android:orientation="horizontal"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content">
+
+        <Button
+            android:id="@+id/btnOverlayRec"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="● Писать" />
+
+        <Button
+            android:id="@+id/btnOverlayStop"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="■ Стоп" />
+
+        <Button
+            android:id="@+id/btnOverlayHide"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="×" />
+    </LinearLayout>
+</LinearLayout>
