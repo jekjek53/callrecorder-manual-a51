@@ -1,5 +1,6 @@
 package com.example.callrecorder
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -7,10 +8,13 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.PixelFormat
 import android.media.MediaRecorder
+import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.provider.CallLog
 import android.provider.Settings
 import android.telephony.SubscriptionManager
 import android.view.Gravity
@@ -49,6 +53,12 @@ class CallMonitorService : Service() {
     private var lastSubId: Int = -1
     private var lastDir: String = "unknown"
 
+    // Чтобы различать входящий/исходящий: входящий всегда даёт RINGING до OFFHOOK,
+    // исходящий на Android 13 приходит сразу OFFHOOK (NEW_OUTGOING_CALL недоступен без
+    // PROCESS_OUTGOING_CALLS, которое на API 29+ не выдаётся).
+    private var ringingSeen = false
+    private var recStartMs: Long = 0L
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -70,15 +80,30 @@ class CallMonitorService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_CALL_EVENT) {
             val state = intent.getStringExtra(EXTRA_STATE) ?: return START_STICKY
+            // Номер и subId берём из интента (для исходящих — из NEW_OUTGOING_CALL,
+            // если сработает; иначе подхватим из CallLog при IDLE).
             lastNumber = intent.getStringExtra(EXTRA_NUMBER) ?: ""
             lastSubId = intent.getIntExtra(EXTRA_SUB, -1)
-            lastDir = intent.getStringExtra(EXTRA_DIR) ?: "unknown"
             when (state) {
-                "RINGING", "OFFHOOK" -> showOverlay()
+                "RINGING" -> {
+                    ringingSeen = true
+                    lastDir = "in"
+                    showOverlay()
+                }
+                "OFFHOOK" -> {
+                    // Входящий: был RINGING. Исходящий: RINGING не было.
+                    lastDir = if (ringingSeen) "in" else "out"
+                    showOverlay()
+                }
                 "IDLE" -> {
-                    if (isRecording) stopRecordingInternal()
+                    if (isRecording) {
+                        stopRecordingInternal()
+                        resolveNumberIfNeeded() // добираем номер из CallLog, если пустой
+                    }
                     hideOverlay()
+                    ringingSeen = false
                     lastNumber = ""
+                    lastDir = "unknown"
                 }
             }
             updateNotif()
@@ -126,8 +151,6 @@ class CallMonitorService : Service() {
         } catch (e: Exception) {
             overlay = null
         }
-        tvNum.text.toString()
-        tvSim.text.toString()
     }
 
     private fun refreshOverlayTexts() {
@@ -194,6 +217,7 @@ class CallMonitorService : Service() {
             recorder = mr
             outFile = f
             isRecording = true
+            recStartMs = System.currentTimeMillis()
         } catch (e: Exception) {
             try { f.delete() } catch (_: Exception) { }
             isRecording = false
@@ -216,6 +240,43 @@ class CallMonitorService : Service() {
         updateNotif()
     }
 
+    // ---------- подхват номера из CallLog (Android 13 часто не даёт номер в PHONE_STATE) ----------
+
+    private fun resolveNumberIfNeeded() {
+        if (lastNumber.isNotBlank()) return
+        val num = resolveFromCallLog(recStartMs)
+        if (num.isBlank()) return
+        lastNumber = num
+        val f = outFile ?: return
+        val safe = num.replace(Regex("[^0-9+]"), "").take(16).ifBlank { "nonum" }
+        val newName = f.name.replace(Regex("_nonum\\.m4a$"), "_$safe.m4a")
+        if (newName != f.name) {
+            val nf = File(f.parentFile, newName)
+            if (f.renameTo(nf)) outFile = nf
+        }
+    }
+
+    private fun resolveFromCallLog(sinceMs: Long): String {
+        if (Build.VERSION.SDK_INT >= 23 &&
+            checkSelfPermission(Manifest.permission.READ_CALL_LOG) != PackageManager.PERMISSION_GRANTED
+        ) return ""
+        return try {
+            val uri: Uri = CallLog.Calls.CONTENT_URI
+            val sel = "${CallLog.Calls.DATE} >= ?"
+            val args = arrayOf((sinceMs - 8000).toString())
+            val sort = "${CallLog.Calls.DATE} DESC"
+            contentResolver.query(
+                uri,
+                arrayOf(CallLog.Calls.NUMBER),
+                sel, args, sort
+            )?.use { c ->
+                if (c.moveToFirst()) (c.getString(0) ?: "").trim() else ""
+            } ?: ""
+        } catch (e: Exception) {
+            ""
+        }
+    }
+
     // ---------- notifications ----------
 
     private fun createChannel() {
@@ -233,7 +294,7 @@ class CallMonitorService : Service() {
         return NotificationCompat.Builder(this, "monitor")
             .setContentTitle("CallRecorder: ручной режим")
             .setContentText(text)
-            .setSmallIcon(android.R.drawable.ic_btn_speak_now)
+            .setSmallIcon(R.drawable.ic_stat_rec)
             .setContentIntent(pi)
             .setOngoing(true)
             .build()
