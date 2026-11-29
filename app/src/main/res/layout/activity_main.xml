@@ -42,6 +42,12 @@
         android:layout_height="wrap_content"
         android:text="Выключить мониторинг" />
 
+    <Button
+        android:id="@+id/btnMicTest"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Тест микрофона (5 сек)" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

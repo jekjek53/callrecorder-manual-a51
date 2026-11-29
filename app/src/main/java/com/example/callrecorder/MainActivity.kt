@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.MediaPlayer
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -29,6 +30,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var tvStatus: TextView
     private lateinit var rv: RecyclerView
     private var player: MediaPlayer? = null
+    private var testRecorder: MediaRecorder? = null
 
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -53,6 +55,7 @@ class MainActivity : AppCompatActivity() {
             stopService(Intent(this, CallMonitorService::class.java))
             updateStatus()
         }
+        findViewById<Button>(R.id.btnMicTest).setOnClickListener { micTest() }
         askPerms()
     }
 
@@ -134,6 +137,36 @@ class MainActivity : AppCompatActivity() {
             Toast.makeText(this, "Играет: ${f.name}", Toast.LENGTH_SHORT).show()
         } catch (e: Exception) {
             Toast.makeText(this, "Ошибка: ${e.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun micTest() {
+        if (testRecorder != null) return
+        val f = File(recordingsDir(), "mic_test_${System.currentTimeMillis()}.m4a")
+        try {
+            val mr: MediaRecorder =
+                if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+            mr.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+            mr.setAudioSamplingRate(16000)
+            mr.setAudioChannels(1)
+            mr.setAudioEncodingBitRate(48000)
+            mr.setOutputFile(f.absolutePath)
+            mr.prepare()
+            mr.start()
+            testRecorder = mr
+            Toast.makeText(this, "Пишу 5 секунд — скажи что-нибудь!", Toast.LENGTH_LONG).show()
+            android.os.Handler(android.os.Looper.getMainLooper()).postDelayed({
+                try { testRecorder?.stop(); testRecorder?.release() } catch (_: Exception) { }
+                testRecorder = null
+                loadList()
+                playFile(f)
+            }, 5000)
+        } catch (e: Exception) {
+            try { f.delete() } catch (_: Exception) { }
+            testRecorder = null
+            Toast.makeText(this, "Ошибка записи: ${e.message}", Toast.LENGTH_LONG).show()
         }
     }
 

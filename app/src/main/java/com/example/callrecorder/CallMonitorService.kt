@@ -204,16 +204,36 @@ class CallMonitorService : Service() {
         val name = "${ts}_${sim}_${lastDir}_${safeNum}.m4a"
         val f = File(recordingsDir(), name)
         try {
-            val mr = if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
-            mr.setAudioSource(MediaRecorder.AudioSource.VOICE_RECOGNITION)
-            mr.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            mr.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            mr.setAudioSamplingRate(16000)
-            mr.setAudioChannels(1)
-            mr.setAudioEncodingBitRate(48000)
-            mr.setOutputFile(f.absolutePath)
-            mr.prepare()
-            mr.start()
+            // Порядок источников: VOICE_COMMUNICATION идёт другим аудиопутём и на части
+            // прошивок Samsung захватывает голос собеседника при громкой связи;
+            // VOICE_RECOGNITION/MIC — обычный микрофон (на Android 10+ в звонках
+            // система может отдавать тишину — тогда попробуется следующий источник).
+            val sources = intArrayOf(
+                MediaRecorder.AudioSource.VOICE_COMMUNICATION,
+                MediaRecorder.AudioSource.VOICE_RECOGNITION,
+                MediaRecorder.AudioSource.MIC
+            )
+            var mr: MediaRecorder? = null
+            for (src in sources) {
+                val candidate: MediaRecorder =
+                    if (Build.VERSION.SDK_INT >= 31) MediaRecorder(this) else MediaRecorder()
+                try {
+                    candidate.setAudioSource(src)
+                    candidate.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+                    candidate.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+                    candidate.setAudioSamplingRate(16000)
+                    candidate.setAudioChannels(1)
+                    candidate.setAudioEncodingBitRate(48000)
+                    candidate.setOutputFile(f.absolutePath)
+                    candidate.prepare()
+                    candidate.start()
+                    mr = candidate
+                    break
+                } catch (e: Exception) {
+                    try { candidate.release() } catch (_: Exception) { }
+                }
+            }
+            if (mr == null) throw Exception("no working audio source")
             recorder = mr
             outFile = f
             isRecording = true
