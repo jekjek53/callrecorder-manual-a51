@@ -38,6 +38,8 @@ class CallMonitorService : Service() {
             private set
 
         const val ACTION_CALL_EVENT = "call_event"
+        const val ACTION_START_MANUAL = "com.example.callrecorder.START_MANUAL"
+        const val ACTION_STOP_MANUAL = "com.example.callrecorder.STOP_MANUAL"
         const val EXTRA_STATE = "state" // RINGING, OFFHOOK, IDLE
         const val EXTRA_NUMBER = "number"
         const val EXTRA_SUB = "subId"
@@ -59,6 +61,13 @@ class CallMonitorService : Service() {
     private var ringingSeen = false
     private var recStartMs: Long = 0L
 
+    // Детектор тишины: прошивка глушит микрофон в сотовых звонках — файл выходит
+    // полноразмерным, но с нулевым звуком. Опрашиваем maxAmplitude и помечаем
+    // такие файлы префиксом SILENT_, чтобы не разбирать их потом.
+    private val ampHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private var ampRunnable: android.os.Runnable? = null
+    private var maxAmp = 0
+
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onCreate() {
@@ -78,7 +87,19 @@ class CallMonitorService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CALL_EVENT) {
+        when (intent?.action) {
+            ACTION_START_MANUAL -> {
+                lastNumber = ""
+                lastSubId = -1
+                lastDir = "manual"
+                startRecordingInternal(manual = true)
+                updateNotif()
+            }
+            ACTION_STOP_MANUAL -> {
+                stopRecordingInternal()
+                updateNotif()
+            }
+            ACTION_CALL_EVENT -> {
             val state = intent.getStringExtra(EXTRA_STATE) ?: return START_STICKY
             // Номер и subId берём из интента (для исходящих — из NEW_OUTGOING_CALL,
             // если сработает; иначе подхватим из CallLog при IDLE).
@@ -107,6 +128,7 @@ class CallMonitorService : Service() {
                 }
             }
             updateNotif()
+            }
         }
         return START_STICKY
     }
@@ -196,12 +218,15 @@ class CallMonitorService : Service() {
         }
     }
 
-    private fun startRecordingInternal() {
+    private fun startRecordingInternal(manual: Boolean = false) {
         if (isRecording) return
         val ts = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val safeNum = lastNumber.replace(Regex("[^0-9+]"), "").take(16).ifBlank { "nonum" }
-        val sim = simLabel(lastSubId).replace("?", "x").replace(" ", "")
-        val name = "${ts}_${sim}_${lastDir}_${safeNum}.m4a"
+        val name = if (manual) "manual_${ts}.m4a"
+        else {
+            val safeNum = lastNumber.replace(Regex("[^0-9+]"), "").take(16).ifBlank { "nonum" }
+            val sim = simLabel(lastSubId).replace("?", "x").replace(" ", "")
+            "${ts}_${sim}_${lastDir}_${safeNum}.m4a"
+        }
         val f = File(recordingsDir(), name)
         try {
             // Порядок источников: VOICE_COMMUNICATION идёт другим аудиопутём и на части
@@ -238,6 +263,17 @@ class CallMonitorService : Service() {
             outFile = f
             isRecording = true
             recStartMs = System.currentTimeMillis()
+            maxAmp = 0
+            ampRunnable = object : android.os.Runnable {
+                override fun run() {
+                    try {
+                        val a = recorder?.maxAmplitude ?: 0
+                        if (a > maxAmp) maxAmp = a
+                        ampHandler.postDelayed(this, 500)
+                    } catch (_: Exception) { }
+                }
+            }
+            ampHandler.postDelayed(ampRunnable!!, 500)
         } catch (e: Exception) {
             try { f.delete() } catch (_: Exception) { }
             isRecording = false
@@ -249,13 +285,24 @@ class CallMonitorService : Service() {
 
     private fun stopRecordingInternal() {
         if (!isRecording) return
+        ampRunnable?.let { ampHandler.removeCallbacks(it) }
+        ampRunnable = null
+        var stopped = false
         try {
             recorder?.apply { stop(); reset(); release() }
+            stopped = true
         } catch (e: Exception) {
             try { outFile?.delete() } catch (_: Exception) { }
         }
         recorder = null
         isRecording = false
+        // Файл полноразмерный, но звука нет — прошивка глушит микрофон в звонках.
+        if (stopped && maxAmp < 400) {
+            outFile?.let { f ->
+                val nf = File(f.parentFile, "SILENT_${f.name}")
+                if (f.renameTo(nf)) outFile = nf
+            }
+        }
         refreshOverlayTexts()
         updateNotif()
     }

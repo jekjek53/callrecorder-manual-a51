@@ -56,6 +56,13 @@ class MainActivity : AppCompatActivity() {
             updateStatus()
         }
         findViewById<Button>(R.id.btnMicTest).setOnClickListener { micTest() }
+        findViewById<Button>(R.id.btnManual).setOnClickListener {
+            val i = Intent(this, CallMonitorService::class.java).apply {
+                action = if (CallMonitorService.isRecording) CallMonitorService.ACTION_STOP_MANUAL
+                         else CallMonitorService.ACTION_START_MANUAL
+            }
+            ContextCompat.startForegroundService(this, i)
+        }
         askPerms()
     }
 
@@ -109,7 +116,10 @@ class MainActivity : AppCompatActivity() {
     private fun updateStatus() {
         val overlay = Settings.canDrawOverlays(this)
         val svcRunning = CallMonitorService.isRunning
-        tvStatus.text = "Оверлей: ${if (overlay) "OK" else "НЕТ"}\nМониторинг: ${if (svcRunning) "включён" else "выключен"}\nЗапись: вручную, обе SIM, напоминание про громкую"
+        val rec = CallMonitorService.isRecording
+        tvStatus.text = "Оверлей: ${if (overlay) "OK" else "НЕТ"}\nМониторинг: ${if (svcRunning) "включён" else "выключен"}\nСотовые звонки прошивка глушит (SILENT-файлы помечаются)\nЗапись вручную: ${if (rec) "● идёт" else "выключена"} — VoIP-звонки и заметки пишутся!"
+        findViewById<Button>(R.id.btnManual).text =
+            if (rec) "■ Остановить запись" else "● Записать вручную"
     }
 
     private fun recordingsDir(): File {

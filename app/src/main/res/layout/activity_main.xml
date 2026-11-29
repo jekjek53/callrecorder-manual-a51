@@ -48,6 +48,12 @@
         android:layout_height="wrap_content"
         android:text="Тест микрофона (5 сек)" />
 
+    <Button
+        android:id="@+id/btnManual"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="● Записать вручную" />
+
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
